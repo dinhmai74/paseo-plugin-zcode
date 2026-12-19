@@ -24,7 +24,27 @@ export function zcodeProviderRegistration(launch: BridgeLaunch | undefined): Pro
       `process.stderr.write(${JSON.stringify(`${NOT_FOUND}\n`)}); process.exit(1)`,
     ],
     // Bridge startup can take 30s+; the model picker needs global discovery.
-    acpOptions: { startupTimeoutMs: 180_000 },
+    acpOptions: { startupTimeoutMs: 180_000, perModelThinkingOptions: true },
+    transformers: [{
+      async discover(catalog, { config }) {
+        const [first, ...others] = catalog.models;
+        if (!first || first.id !== catalog.defaultModel) return catalog;
+        if (!others.length) await config.set("model", first.id);
+        const { thought } = await config.read();
+        if (first.thinkingOptions?.some((option) => option.id === thought)) return catalog;
+        return {
+          ...catalog,
+          thinkingOptions: [],
+          defaultThinkingOption: undefined,
+          models: [{ ...first, thinkingOptions: [], defaultThinkingOptionId: undefined }, ...others],
+        };
+      },
+      async configure(change, context) {
+        if (change.target !== "thinking") return "pass";
+        const options = context.catalog().thinkingOptions;
+        return options?.some((option) => option.id === change.value) ? "pass" : "handled";
+      },
+    }],
   });
   return {
     ...registration,
